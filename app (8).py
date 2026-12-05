@@ -1,16 +1,27 @@
 import io
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 from dateutil.relativedelta import relativedelta
 
 # ----------------------------- SETTINGS -----------------------------
-RATE_FILE = "GCL-_PL.xlsx"   # rate table kept in the same GitHub folder
 GST = 0.18                   # 18% GST
 MAX_AGE = 58                 # age cap: age + tenure must not exceed 58
 PER = 100000                 # rates are per lakh of Sum Assured
 # --------------------------------------------------------------------
+
+BASE_DIR = Path(__file__).parent
+
+
+def find_rate_file() -> Path:
+    """Finds the rate Excel in the same folder, whatever its exact name."""
+    files = [f for f in BASE_DIR.glob("*.xlsx") if "GCL" in f.name.upper()]
+    if not files:
+        st.error("Rate file (GCL ... .xlsx) not found in the repo folder.")
+        st.stop()
+    return files[0]
 
 
 @st.cache_data
@@ -68,7 +79,7 @@ def calc_row(dob, end_date, gross_premium, rates: pd.DataFrame, today: date):
 st.set_page_config(page_title="Sum Assured Calculator", layout="wide")
 st.title("Sum Assured Calculator")
 
-rates = load_rates(RATE_FILE)
+rates = load_rates(str(find_rate_file()))
 today = st.date_input("Calculation date (today)", value=date.today())
 
 st.caption(
