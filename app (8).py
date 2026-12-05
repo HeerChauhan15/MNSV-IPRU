@@ -41,6 +41,15 @@ def full_years(from_date: date, to_date: date) -> int:
     return relativedelta(to_date, from_date).years
 
 
+def rounded_years(from_date: date, to_date: date) -> int:
+    """Tenure in years: under 6 extra months -> round down, 6+ months -> round up.
+    12y 3m -> 12 ; 12y 8m -> 13"""
+    if to_date <= from_date:
+        return 0
+    rd = relativedelta(to_date, from_date)
+    return rd.years + (1 if rd.months >= 6 else 0)
+
+
 def parse_date(series: pd.Series) -> pd.Series:
     """Reads dates written as DD-MM-YYYY (also real Excel dates)."""
     if pd.api.types.is_datetime64_any_dtype(series):
@@ -66,7 +75,7 @@ def calc_row(dob, end_date, gross_premium, rates: pd.DataFrame, today: date):
         end_date = pd.to_datetime(end_date).date()
 
         age = full_years(dob, today)                      # age last birthday
-        date_tenure = full_years(today, end_date)         # whole years left
+        date_tenure = rounded_years(today, end_date)      # years left (6+ months rounds up)
         age_tenure = MAX_AGE - age                        # years left till age 58
         tenure = min(date_tenure, age_tenure)
 
@@ -103,7 +112,7 @@ today = st.date_input("Calculation date (today)", value=date.today(),
                       format=DATE_FMT)
 
 st.caption(
-    f"Tenure = whole years from calculation date to End Date, capped at {MAX_AGE} − age. "
+    f"Tenure = years from calculation date to End Date (6+ extra months rounds up), capped at {MAX_AGE} − age. "
     f"Net premium = Gross ÷ {1 + GST:.2f}. Sum Assured = Net premium ÷ Rate × {PER:,}."
 )
 
