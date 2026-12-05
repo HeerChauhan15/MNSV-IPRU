@@ -41,6 +41,21 @@ def full_years(from_date: date, to_date: date) -> int:
     return relativedelta(to_date, from_date).years
 
 
+def parse_date(series: pd.Series) -> pd.Series:
+    """Reads dates written as DD-MM-YYYY (also real Excel dates)."""
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return series
+    txt = series.astype(str).str.strip()
+    out = pd.to_datetime(txt, format="%d-%m-%Y", errors="coerce")
+    rest = out.isna() & series.notna()
+    if rest.any():  # fallback 1: YYYY-MM-DD
+        out[rest] = pd.to_datetime(txt[rest], format="%Y-%m-%d", errors="coerce")
+    rest = out.isna() & series.notna()
+    if rest.any():  # fallback 2: DD/MM/YYYY and other day-first styles
+        out[rest] = pd.to_datetime(txt[rest], format="mixed", dayfirst=True, errors="coerce")
+    return out
+
+
 def calc_row(dob, end_date, gross_premium, rates: pd.DataFrame, today: date):
     """Returns (age, tenure, net_premium, rate, sum_assured, remark)."""
     try:
@@ -80,7 +95,12 @@ st.set_page_config(page_title="Sum Assured Calculator", layout="wide")
 st.title("Sum Assured Calculator")
 
 rates = load_rates(str(find_rate_file()))
-today = st.date_input("Calculation date (today)", value=date.today())
+DATE_FMT = "DD-MM-YYYY"      # shown on screen
+PY_FMT = "%d-%m-%Y"          # used for parsing / output files
+
+today = st.date_input("Calculation date (today)", value=date.today(),
+                      min_value=date(2000, 1, 1), max_value=date(2100, 12, 31),
+                      format=DATE_FMT)
 
 st.caption(
     f"Tenure = whole years from calculation date to End Date, capped at {MAX_AGE} − age. "
@@ -93,8 +113,11 @@ tab1, tab2 = st.tabs(["Single case", "Upload file"])
 with tab1:
     c1, c2, c3 = st.columns(3)
     dob = c1.date_input("Date of Birth", value=date(1985, 1, 1),
-                        min_value=date(1940, 1, 1), max_value=today)
-    end_dt = c2.date_input("End Date", value=today + relativedelta(years=5))
+                        min_value=date(1940, 1, 1), max_value=today,
+                        format=DATE_FMT)
+    end_dt = c2.date_input("End Date", value=today + relativedelta(years=5),
+                           min_value=date(2000, 1, 1), max_value=date(2100, 12, 31),
+                           format=DATE_FMT)
     prem = c3.number_input("Gross Premium (incl. GST)", min_value=0.0, value=10000.0, step=100.0)
 
     if st.button("Calculate", type="primary"):
@@ -124,8 +147,8 @@ with tab2:
 
         if st.button("Calculate all", type="primary"):
             d = data.copy()
-            d[dob_col] = pd.to_datetime(d[dob_col], dayfirst=True, errors="coerce")
-            d[end_col] = pd.to_datetime(d[end_col], dayfirst=True, errors="coerce")
+            d[dob_col] = parse_date(d[dob_col])
+            d[end_col] = parse_date(d[end_col])
             d[prem_col] = pd.to_numeric(d[prem_col], errors="coerce")
 
             res = d.apply(
@@ -135,6 +158,9 @@ with tab2:
             res.columns = ["Age", "Tenure (yrs)", "Net Premium", "Rate (per lakh)",
                            "Sum Assured", "Remark"]
             out = pd.concat([data, res], axis=1)
+            # show the date columns as DD-MM-YYYY
+            out[dob_col] = d[dob_col].dt.strftime(PY_FMT)
+            out[end_col] = d[end_col].dt.strftime(PY_FMT)
 
             st.success(f"{(res['Remark'] == 'OK').sum()} of {len(out)} rows calculated")
             st.dataframe(out, use_container_width=True)
